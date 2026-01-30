@@ -1,0 +1,207 @@
+import streamlit as st
+import os
+import time
+from datetime import datetime
+
+from video_processor import start_webcam
+from database import (
+    save_attendance,
+    get_today_attendance,
+    save_alert,
+    get_all_alerts,
+    get_alert_count
+)
+
+# ---------------- PAGE CONFIG ----------------
+
+st.set_page_config(page_title="Smart Childcare System", layout="wide")
+
+st.title("Childcare AI Monitoring System")
+
+# ---------------- ALERT COOLDOWN ----------------
+
+ALERT_COOLDOWN = 10
+
+if "last_alert_time" not in st.session_state:
+    st.session_state.last_alert_time = 0
+
+# ---------------- SIDEBAR ----------------
+
+menu = st.sidebar.radio(
+    "Navigation Menu",
+    [
+        "Dashboard",
+        "Live Monitoring",
+        "Attendance",
+        "Alerts & Notifications",
+        "Reports & Analytics",
+        "Settings"
+    ]
+)
+
+# ---------------- DASHBOARD ----------------
+
+if menu == "Dashboard":
+
+    st.header("Dashboard Overview")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric("System", "Running")
+    col2.metric("Camera", "Connected")
+
+    alert_count = get_alert_count()
+    col3.metric("Total Alerts", alert_count)
+
+    col4.metric("AI Engine", "Active")
+
+    st.success("Monitoring system is active")
+
+# ---------------- LIVE MONITORING ----------------
+
+elif menu == "Live Monitoring":
+
+    st.header("Live Camera Monitoring")
+
+    st.warning("Close other camera apps before starting")
+
+    start_cam = st.button("▶ Start Live Camera")
+
+    if start_cam:
+
+        st.info("Live feed running. Press CTRL + C in terminal to stop.")
+
+        frame_window = st.image([])
+
+        for frame, zone_alert, inactivity_alert, snapshot_path in start_webcam():
+
+            frame_window.image(frame)
+
+            current_time = time.time()
+
+            # Zone alert
+            if zone_alert and current_time - st.session_state.last_alert_time > ALERT_COOLDOWN:
+
+                alert_time = datetime.now().strftime("%H:%M:%S")
+
+                st.error("🚨 ALERT: Restricted Area Entry")
+
+                if snapshot_path:
+                    save_alert("Restricted Area Entry", alert_time, snapshot_path)
+
+                st.session_state.last_alert_time = current_time
+
+            # Inactivity alert
+            if inactivity_alert and current_time - st.session_state.last_alert_time > ALERT_COOLDOWN:
+
+                alert_time = datetime.now().strftime("%H:%M:%S")
+
+                st.warning("⚠ ALERT: Child Inactive For Long Time")
+
+                if snapshot_path:
+                    save_alert("Inactivity Detected", alert_time, snapshot_path)
+
+                st.session_state.last_alert_time = current_time
+
+# ---------------- ATTENDANCE ----------------
+
+elif menu == "Attendance":
+
+    st.header("Daily Attendance Register")
+
+    attendance_data = get_today_attendance()
+
+    if attendance_data:
+
+        names, times, status_list = [], [], []
+
+        for row in attendance_data:
+            names.append(row[0])
+            times.append(row[1])
+            status_list.append(row[2])
+
+        st.table({
+            "Child Name": names,
+            "Check-in Time": times,
+            "Status": status_list
+        })
+
+    else:
+        st.info("No attendance records today")
+
+    st.subheader("Update Attendance")
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        selected_child = st.selectbox("Select Child", ["Rahul", "Anu", "Kiran", "Asha"])
+
+    with col2:
+        action = st.radio("Status", ["Present", "Absent"])
+
+    with col3:
+        if st.button("Save Attendance"):
+
+            current_time = datetime.now().strftime("%I:%M %p")
+
+            if action == "Absent":
+                current_time = "-"
+
+            save_attendance(selected_child, current_time, action)
+
+            st.success(f"{selected_child} marked as {action}")
+
+            st.rerun()
+
+# ---------------- ALERTS TAB ----------------
+
+elif menu == "Alerts & Notifications":
+
+    st.header("Alerts & Notifications")
+
+    alerts = get_all_alerts()
+
+    if not alerts:
+        st.success("No alerts recorded")
+    else:
+        for alert in alerts:
+
+            alert_type = alert[0]
+            alert_time = alert[1]
+            image_path = alert[2]
+
+            st.error(f"🚨 {alert_type} at {alert_time}")
+
+            if image_path and os.path.exists(image_path):
+                st.image(image_path, width=300)
+            else:
+                st.warning("Snapshot not found")
+
+            st.divider()
+
+# ---------------- REPORTS ----------------
+
+elif menu == "Reports & Analytics":
+
+    st.header("Reports & Analytics")
+
+    st.bar_chart({
+        "Mon": 20,
+        "Tue": 22,
+        "Wed": 18,
+        "Thu": 25,
+        "Fri": 23
+    })
+
+# ---------------- SETTINGS ----------------
+
+elif menu == "Settings":
+
+    st.header("System Settings")
+
+    cam_status = st.toggle("Camera Enabled", value=True)
+
+    sensitivity = st.slider("Detection Sensitivity", 1, 10, 5)
+
+    if st.button("Save Settings"):
+        st.success("Settings saved")
